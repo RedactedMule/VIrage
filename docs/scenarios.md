@@ -128,6 +128,13 @@ Victory's emulated pad (`VICTORY_KEYS_FILE`), so the game counts them as
 player input. The camera may settle a few degrees from where it started. The
 report records the interval as `scenario.camera_nudge_s`.
 
+The taps are appended to the same keys file the launch retries use, as
+`<key> <hold_s> <offset_s>` lines (`Enter 0.200 0.000`; `J`/`L` flicks as
+described above): the runner appends launch retries and camera nudges
+to the same file. See
+[Troubleshooting](troubleshooting.md#the-game-stays-on-its-title-screen) for
+the title-screen and cold-cache notes.
+
 The optional density settings request spawn multipliers between 0 and 1.
 ScriptHook applies them on scenario ticks. The requested values do not guarantee
 a particular number of entities. The runner records observed counts at

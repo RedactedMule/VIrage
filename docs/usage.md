@@ -37,7 +37,7 @@ is the common baseline (the camera flies alone over six zones); `atlantic` and
 its measured flight. Four zones fly 51 to 60 s each, the walk through Jason's
 house 46 s and the road at 180 km/h 172 s: about 7½ minutes measured. A first
 launch that still prepares shaders, a slow disk or the wait for the PC to be
-idle make it longer. `record.py` prints the expected duration of the chosen
+idle make it longer. A first run on a fresh cache cold-builds shader and pipeline caches and can take several times longer again; use `--startup-timeout 600` for it. `record.py` prints the expected duration of the chosen
 track before it starts the game.
 
 Set Victory options through its environment, `--arg=VALUE` or `--victory-arg=VALUE`. Use `--title-arg=VALUE` for title arguments and `--cache` for the derived-data cache. With `--save`, the runner copies and hashes the snapshot and routes Victory to it through `VICTORY_DATA_DIR`. Without it, Victory uses its usual data. The `--victory` shorthand remains supported.

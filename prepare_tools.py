@@ -204,8 +204,16 @@ def prepare(root, cmake):
             for name, source in sources.items():
                 (project / f"{name}.cpp").write_text(source, encoding="utf-8")
                 cmake_file.write(f"\nshvi_add_mod({name} SOURCES {name}.cpp NO_INSTALL)\n")
+        # The pinned tree's older dependencies (zydis) declare CMake
+        # minimums below 3.10: CMake 4.x warns (and will eventually error)
+        # on those, so floor the policy version at 3.10 for the whole
+        # configure. That adopts 3.10 policies in those subprojects; the
+        # pinned tree itself (minimum 3.24) is unaffected.
         subprocess.run(
-            [cmake, "-S", project, "-B", build, "-G", "Visual Studio 17 2022", "-A", "x64"],
+            [
+                cmake, "-S", project, "-B", build, "-G", "Visual Studio 17 2022", "-A", "x64",
+                "-DCMAKE_POLICY_VERSION_MINIMUM=3.10",
+            ],
             check=True,
         )
         subprocess.run(

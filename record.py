@@ -19,7 +19,7 @@ from itertools import pairwise
 from pathlib import Path
 from uuid import uuid4
 
-from track_config import camera_path_csv, read_track
+from track_config import MANAGED_ENV_SUFFIXES, PORT_PREFIXES, camera_path_csv, read_track
 
 ROOT = Path(__file__).resolve().parent
 # Settings the runner gives the port, as VICTORY_<NAME> and KELVAROQ_<NAME>.
@@ -35,7 +35,18 @@ def title_settings_files(root):
     return names + sorted(path.relative_to(root) for path in root.glob(PROFILE_SETTINGS))
 
 
-PORT_SETTINGS = ("GAME_DIR", "LOAD_DLLS", "DATA_DIR", "CACHE_DIR", "KEYS", "KEYS_FILE")
+PORT_SETTINGS = ("GAME_DIR", "LOAD_DLLS", "DATA_DIR", "CACHE_DIR", "KEYS", "KEYS_FILE", "CONTROLS")
+# Runner-owned environment suffixes, under every port prefix. The runner sets
+# these itself (or deliberately leaves them unset), so inherited values are
+# scrubbed before launch: a stale DATA_DIR from an earlier --save run would
+# otherwise point the game at that snapshot while this run reports
+# launcher_default. Everything not listed here inherits untouched (a user's
+# VICTORY_WINDOW_MAX, LARP_NO_ADVISOR, or any other deliberate host setting).
+MANAGED_ENV = {
+    f"{prefix}_{suffix}"
+    for prefix in PORT_PREFIXES
+    for suffix in MANAGED_ENV_SUFFIXES
+} | {"DARNER_CONTROLS"}
 TRACKS = ROOT / "tracks"
 
 # Process exit codes and `run.json` `failure.code` values. Hosts rely on them:
@@ -214,6 +225,22 @@ def capture_summary(raw_path, output, windows):
     return summary
 
 
+
+def _offender_listing(offenders, cpu=False):
+    parts = []
+    for o in offenders:
+        if cpu:
+            parts.append(
+                f"{o['name']} (PID {o['pid']}) {o['percent_of_one_core']:.0f}% of one core"
+                f" ({o['percent_of_total_cpu']:.1f}% of total)"
+            )
+        else:
+            parts.append(
+                f"{o['name'] or 'unnamed'} (PID {o['pid']}) "
+                f"{o['percent_of_one_engine']:.0f}% of one engine"
+            )
+    return ", ".join(parts)
+
 class LoadMonitor:
     def __init__(self, log_file, errors):
         self.process = subprocess.Popen(
@@ -267,6 +294,9 @@ class LoadMonitor:
                 gpu_processes[pid] = max(gpu_processes[pid], value)
         gpu = max(engines.values(), default=0)
         overloaded = cpu > args.max_background_cpu or gpu > args.max_background_gpu
+        # Names for the GPU pids above, from the full (untruncated) CPU
+        # table: a GPU-heavy process may not appear in top_cpu at all.
+        names_by_pid = {row["IDProcess"]: row["Name"] for row in processes}
         entry = {
             "qpc_ns": timestamp,
             "phase": phase,
@@ -278,6 +308,9 @@ class LoadMonitor:
                 :5
             ],
             "top_gpu": gpu_processes.most_common(5),
+            "gpu_names": {
+                pid: names_by_pid[int(pid)] for pid in gpu_processes if int(pid) in names_by_pid
+            },
         }
         self.log_file.write(json.dumps(entry) + "\n")
         self.log_file.flush()
@@ -286,13 +319,99 @@ class LoadMonitor:
     def wait_for_idle(self, args):
         deadline = time.monotonic() + args.idle_timeout
         quiet = 0
+        # Offenders aggregated over overloaded samples only, ranked by
+        # accumulated total (a process at 90% for one sample must not
+        # outrank one at 25% for thirty): slot = [sum, samples].
+        cpu_totals = {}
+        gpu_totals = {}
+        gpu_names = {}
+        cpu_breaches = gpu_breaches = 0
+        cores = os.cpu_count() or 1
         while time.monotonic() < deadline:
             entry = self.sample("preflight", args)
-            quiet = 0 if entry["overloaded"] else quiet + 1
+            if entry["overloaded"]:
+                quiet = 0
+                cpu_breaches += entry["background_cpu_percent"] > args.max_background_cpu
+                gpu_breaches += (
+                    entry["background_gpu_busiest_engine_percent"] > args.max_background_gpu
+                )
+                for row in entry["top_cpu"]:
+                    slot = cpu_totals.setdefault((row["IDProcess"], row["Name"]), [0.0, 0])
+                    slot[0] += row["PercentProcessorTime"]
+                    slot[1] += 1
+                    gpu_names[row["IDProcess"]] = row["Name"]
+                for pid, name in entry.get("gpu_names", {}).items():
+                    gpu_names[int(pid)] = name
+                for pid, value in entry["top_gpu"]:
+                    slot = gpu_totals.setdefault(pid, [0.0, 0])
+                    slot[0] += value
+                    slot[1] += 1
+            else:
+                quiet += 1
             if quiet >= 2:
                 return
-        raise RunFailure("host_busy", "Background CPU/GPU load stayed above limits; see load.jsonl")
-
+        cpu_offenders = [
+            {
+                "pid": pid,
+                "name": name,
+                "percent_of_one_core": round(total / count, 1),
+                "percent_of_total_cpu": round(total / count / cores, 1),
+            }
+            for (pid, name), (total, count) in sorted(
+                cpu_totals.items(), key=lambda kv: kv[1][0], reverse=True
+            )[:3]
+        ]
+        gpu_offenders = [
+            {
+                "pid": int(pid),
+                "name": gpu_names.get(int(pid)),
+                "percent_of_one_engine": round(total / count, 1),
+            }
+            for pid, (total, count) in sorted(
+                gpu_totals.items(), key=lambda kv: kv[1][0], reverse=True
+            )[:3]
+        ]
+        details = {"idle_timeout_s": args.idle_timeout}
+        if cpu_breaches and gpu_breaches:
+            raise RunFailure(
+                "host_busy",
+                f"Background load stayed above limits through the {args.idle_timeout}s "
+                f"preflight window (top CPU: {_offender_listing(cpu_offenders, cpu=True)}; "
+                f"top GPU: {_offender_listing(gpu_offenders)}). "
+                "Close or wait out the listed load, then rerun; "
+                "--idle-timeout only extends the wait. See load.jsonl for the full window.",
+                top_cpu=cpu_offenders,
+                top_gpu=gpu_offenders,
+                **details,
+            )
+        if gpu_breaches:
+            raise RunFailure(
+                "host_busy",
+                f"Background GPU load stayed above {args.max_background_gpu}% (busiest engine) "
+                f"through the {args.idle_timeout}s preflight window "
+                f"(top GPU processes: {_offender_listing(gpu_offenders) or 'none sampled'}). "
+                "Close or wait out the listed load, then rerun; see load.jsonl for the full window.",
+                top_gpu=gpu_offenders,
+                **details,
+            )
+        if cpu_breaches:
+            raise RunFailure(
+                "host_busy",
+                f"Background CPU load stayed above {args.max_background_cpu}% through the "
+                f"{args.idle_timeout}s preflight window "
+                f"(top processes: {_offender_listing(cpu_offenders, cpu=True) or 'none sampled'}). "
+                "Close the listed programs or wait for them to finish, then rerun; "
+                "--idle-timeout only extends the wait. See load.jsonl for the full window.",
+                top_cpu=cpu_offenders,
+                **details,
+            )
+        raise RunFailure(
+            "host_busy",
+            f"Background load did not settle within the {args.idle_timeout}s preflight "
+            "window (no limit breaches sampled; widen --idle-timeout or wait for a "
+            "quieter machine). See load.jsonl for the window.",
+            **details,
+        )
 
 FLIGHT_WEATHER = {"sunny": 0x614A1F91, "overcast": 0xBB898D2D, "fog": 0xD61BDE01}
 PASS_EVENTS = (
@@ -767,6 +886,9 @@ def record(args, passes):
             "args": args.target_arg,
             "victory_args": args.target_arg,
             "title_args": args.title_arg,
+            "startup_timeout_s": args.startup_timeout,
+            "idle_timeout_s": args.idle_timeout,
+            "controls": "keyboard",
             "environment_keys": sorted(first.port_environment),
         },
         "save_mode": "snapshot" if save else "launcher_default",
@@ -794,8 +916,12 @@ def record(args, passes):
         environment = {
             key: value
             for key, value in os.environ.items()
-            # Settings from an earlier session in this shell must not reach the plugin.
-            if not key.upper().startswith("BENCHMARK_")
+            # Settings from an earlier session in this shell must not reach
+            # the plugin, and runner-owned names must not leak in either:
+            # the runner sets them below (or deliberately leaves them
+            # unset), so an inherited value would silently redirect the
+            # port. Everything else inherits untouched.
+            if not key.upper().startswith("BENCHMARK_") and key.upper() not in MANAGED_ENV
         }
         environment.update(first.port_environment)
         environment.update(BENCHMARK_RUN_DIR=str(run), BENCHMARK_METRICS_DIR=str(metrics_dir))
@@ -844,8 +970,8 @@ def record(args, passes):
             environment.update(pass_environment(index, settings, run))
         launch_keys = "10:Enter"
         environment.update(VICTORY_CONTROLS="keyboard", VICTORY_KEYS=launch_keys)
-        for setting in ("VICTORY_KEYS_FROM", "VICTORY_INPUT_REPLAY"):
-            environment.pop(setting, None)
+        # VICTORY_KEYS_FROM / VICTORY_INPUT_REPLAY (and their KELVAROQ_/LARP_
+        # counterparts) never reach the port: scrubbed as managed names above.
         (run / "flight-input.txt").touch()
         environment["VICTORY_KEYS_FILE"] = str(run / "flight-input.txt")
         report["scenario"]["launch_retries"] = 0
@@ -855,7 +981,16 @@ def record(args, passes):
             )
         report["scenario"]["launch_input"] = environment["VICTORY_KEYS"]
         if args.cache:
-            environment["VICTORY_CACHE_DIR"] = str(args.cache.resolve())
+            cache_path = args.cache.resolve()
+            environment["VICTORY_CACHE_DIR"] = str(cache_path)
+            if not cache_path.is_dir() or not any(cache_path.rglob("*")):
+                print(
+                    f"warning: --cache {cache_path} is missing or empty: the port will "
+                    "cold-build its shader/pipeline caches this run, which can take far "
+                    "longer than a warm launch; consider --startup-timeout 600 for the "
+                    "first run",
+                    flush=True,
+                )
         # Kelvaroq's engine takes the same command line and reads the same settings
         # under its own prefix: set both, so either port runs the track.
         for name in PORT_SETTINGS:

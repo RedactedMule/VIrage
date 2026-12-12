@@ -29,6 +29,9 @@ their `track.sha256` matches.
 Compare `complete` runs with the same scene, settings and equivalent initial state. `contaminated` indicates excessive background load. Use `failed` and `cancelled` reports for diagnostics. Filter per-sample data using each pass's half-open QPC interval
 `[capture_start_qpc_ns, capture_end_qpc_ns)` in `run.json` `passes`.
 
+`run.json` `launch` also records the startup/idle timeouts in effect and
+the controls mode (`startup_timeout_s`, `idle_timeout_s`, `controls`).
+
 Exclude runs with `diagnostic: true` from performance comparisons.
 
 When a run fails, `failure.code` and the process exit code say why

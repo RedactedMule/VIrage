@@ -70,6 +70,20 @@ first `script linked` line in `shvi/shvi.log`. `run.json` →
 `scenario.launch_retries` counts the extra presses. The port must support
 `VICTORY_KEYS_FILE`.
 
+A first launch on a fresh cache can take far longer than usual: shader and
+pipeline caches cold-build at the title screen, which can also hold input
+for many minutes. The retries above keep pressing Enter; some ports queue
+taps appended while input is held until input opens (observed on larp),
+others let them expire while held ? either way a cold first run may need
+`--startup-timeout 600`. A warning is printed when an explicit `--cache`
+folder is missing or empty.
+
+The keys file is append-only lines `<key> <hold_s> <offset_s>`: the runner
+appends `Enter` retries until the game loads and right-stick taps
+(`J`/`L`) for camera nudges; both writers are the runner, appending to
+one append-only file; hosts should treat appended lines as scheduled commands,
+not poll the whole file.
+
 ## The game stops presenting frames ("No frames presented for 12 s")
 
 See [Diagnose a flyover freeze](development.md#diagnose-a-flyover-freeze).

@@ -295,19 +295,25 @@ def read_composite(path, raw, source, override, stack):
     return settings
 
 
+# Runner-owned environment suffixes under every port prefix (see record.py's
+# MANAGED_ENV scrub): a track may not set these.
+MANAGED_ENV_SUFFIXES = (
+    "GAME_DIR", "DATA_DIR", "CACHE_DIR", "LOAD_DLLS",
+    "CONTROLS", "KEYS", "KEYS_FILE", "KEYS_FROM", "INPUT_REPLAY",
+)
+PORT_PREFIXES = ("VICTORY", "KELVAROQ", "LARP")
+
+
 def check_environment(environment):
     if not isinstance(environment, dict):
         raise ValueError("environment must be a table of string values")
+    # Runner-owned names under every port prefix: a track setting one would
+    # be silently overwritten by the runner's own value, so reject it here
+    # with the existing reserved-name behaviour (record.py: MANAGED_ENV).
     reserved = {
-        "VICTORY_GAME_DIR",
-        "VICTORY_DATA_DIR",
-        "VICTORY_LOAD_DLLS",
-        "VICTORY_CACHE_DIR",
-        "VICTORY_CONTROLS",
-        "VICTORY_KEYS",
-        "VICTORY_KEYS_FROM",
-        "VICTORY_KEYS_FILE",
-        "VICTORY_INPUT_REPLAY",
+        f"{prefix}_{suffix}"
+        for prefix in PORT_PREFIXES
+        for suffix in MANAGED_ENV_SUFFIXES
     }
     names = set()
     for key, value in environment.items():
