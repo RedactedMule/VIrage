@@ -13,7 +13,7 @@ If you watch the game, it shows **Sauvegarde automatique impossible**
 screen. `victory.log` in the run directory contains a line such as:
 
 ~~~text
-WARN victory_hle::modules::xgamesave: game save dir=...\runs\<run>\data\7952987A\saves\...\Player~333dc56ddffd8ea0 e=Access is denied. (os error 5)
+ERROR victory_hle::modules::xgamesave: game save: save failed: Access is denied. (os error 5) dir=...\runs\<run>\data\7952987A\saves\...\Player~333dc56ddffd8ea0
 ~~~
 
 **Cause.** The game autosaves several times during a run, into the copy of

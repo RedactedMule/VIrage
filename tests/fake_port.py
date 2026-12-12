@@ -44,7 +44,7 @@ def wait_to_be_stopped():
 if mode == "silent":
     wait_to_be_stopped()
 if mode == "save_failed":
-    print("xgamesave: game save dir=C:/save: access denied", flush=True)
+    print("game save: save failed: access denied dir=C:/save", flush=True)
     wait_to_be_stopped()
 
 now = time.perf_counter_ns()

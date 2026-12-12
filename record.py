@@ -515,7 +515,7 @@ class SaveWatch:
     covers the scene, so frames measured from then on are not the flight.
     """
 
-    MARKER = b"xgamesave: game save dir="
+    MARKER = b"game save: save failed"
 
     def __init__(self, log):
         self.log = log
