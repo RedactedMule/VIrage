@@ -11,6 +11,7 @@ import queue
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections import Counter
@@ -21,7 +22,10 @@ from uuid import uuid4
 
 from track_config import MANAGED_ENV_SUFFIXES, PORT_PREFIXES, camera_path_csv, read_track
 
-ROOT = Path(__file__).resolve().parent
+# True in virage.exe, the packaged runner; its tracks and tools sit next to it.
+PACKAGED = getattr(sys, "frozen", False)
+ROOT = Path(sys.executable if PACKAGED else __file__).resolve().parent
+DEFAULT_TOOLS = ROOT / "tools" if PACKAGED else Path("local/tools")
 # Settings the runner gives the port, as VICTORY_<NAME> and KELVAROQ_<NAME>.
 # What --title-settings copies next to the save: the game's settings, and the profile's
 # settings kept among the player's saves (the legal notices accepted, the language...).
@@ -225,7 +229,6 @@ def capture_summary(raw_path, output, windows):
     return summary
 
 
-
 def _offender_listing(offenders, cpu=False):
     parts = []
     for o in offenders:
@@ -240,6 +243,14 @@ def _offender_listing(offenders, cpu=False):
                 f"{o['percent_of_one_engine']:.0f}% of one engine"
             )
     return ", ".join(parts)
+
+
+def isolate_children():
+    """Keep PyInstaller's own settings from the game: processes inherit its DLL search
+    folder, so the game could load the packaged Python's DLLs instead of its own."""
+    ctypes.windll.kernel32.SetDllDirectoryW(None)
+    for name in [name for name in os.environ if name.upper().startswith("_PYI_")]:
+        del os.environ[name]
 
 class LoadMonitor:
     def __init__(self, log_file, errors):
@@ -1133,6 +1144,8 @@ def record(args, passes):
 
 
 def main():
+    if PACKAGED:
+        isolate_children()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--executable",
@@ -1154,7 +1167,7 @@ def main():
         help="The title's data folder (<data>/<title id>) whose settings.ini and "
         "storage/settings go next to --save, so the game skips its first-launch screens",
     )
-    parser.add_argument("--tools", type=Path, default=Path("local/tools"))
+    parser.add_argument("--tools", type=Path, default=DEFAULT_TOOLS)
     parser.add_argument("--runs", type=Path, default=Path("runs"))
     parser.add_argument("--cache", type=Path, help="Override Victory's derived data directory")
     parser.add_argument(
