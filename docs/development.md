@@ -2,13 +2,17 @@
 
 | File | Responsibility |
 | --- | --- |
-| [record.py](../record.py) | CLI, launch, supervision, load monitoring and reports |
+| [virage/record.py](../virage/record.py) | CLI, launch, supervision, load monitoring and reports |
 | [sample-load.ps1](../sample-load.ps1) | Windows CPU and GPU load sampling |
-| [prepare_tools.py](../prepare_tools.py) | Fetch, verify and build the pinned ScriptHook VI revision |
+| [virage/track_config.py](../virage/track_config.py) | Read and validate tracks |
+| [record.py](../record.py) | Run `virage` from a checkout |
+| [prepare_tools.py](../prepare_tools.py) | Build `virage.dll` with `cargo` into `local/tools` |
 | [tracks/](../tracks/) | Built-in routes, timing and starting conditions |
-| [plugins/](../plugins/) | C++ scenarios and shared functions |
-| [present-probe.inc](../present-probe.inc) | Capture DXGI presentation calls |
-| [package.py](../package.py) | Build the release archives from the checkout |
+| [virage/inject.py](../virage/inject.py) | Load `virage.dll` into the running port |
+| [crates/virage/](../crates/virage/) | `virage.dll` (Rust): boot patches, script tick, flight, route scout, frame capture, counters |
+| [path_tool.py](../path_tool.py) | Clean a route scout recording into a track's `[path]` |
+| [package.py](../package.py) | Build the release files: zip, wheel and sources |
+| [hatch_build.py](../hatch_build.py) | Put the built tools in the wheel |
 | [tests/](../tests/) | Tests that run without the game, and the check of built binaries |
 | [Specification](../specs/001-reproducible-benchmark/spec.md) | Scope and acceptance criteria in the Spec Kit source |
 
@@ -26,7 +30,7 @@ Even Better TOML formats TOML files on save, including files in `tracks/`.
 uv sync --locked
 uv run --locked ruff check
 uv run --locked ruff format --check
-uv run --locked python -m py_compile record.py prepare_tools.py track_config.py path_tool.py
+uv run --locked python -m compileall -q virage record.py prepare_tools.py path_tool.py package.py
 uv run --locked python record.py --help
 uv run --locked pytest
 git diff --check
@@ -52,15 +56,27 @@ uv run --locked ruff check --fix
 uv run --locked ruff format
 ~~~
 
-After changing a plugin or probe, use `uv run --locked python prepare_tools.py` to rebuild without launching the game, then `uv run --locked python tests/check_tools.py` to check that every binary loads and needs no Visual C++ runtime. See [build prerequisites](usage.md#install-from-a-checkout).
+`crates/virage/src`, one module per job:
+
+| Module | Job |
+| --- | --- |
+| `lib.rs` | Entry points (`victory_on_title_mapped`, `kelvaroq_on_title_mapped`, the load-time thread) |
+| `title.rs`, `memory.rs`, `hook.rs` | Find the game in memory, check and write bytes, hook a function |
+| `boot.rs` | The startup patches: screens, saves, prologue, fade-outs, HUD |
+| `tick.rs`, `script.rs` | Run our code on the game's script thread, as a fiber that can wait |
+| `natives.rs` | Call the game's script functions (addresses from ScriptHook VI's native table, credited in [CREDITS.md](../CREDITS.md)) |
+| `flight.rs` | The camera flight of each pass, `scenario.jsonl`, `p<pass>-flight-camera.csv` |
+| `scout.rs` | The route scout (`--scout`): marks, camera recordings, commands |
+| `present.rs`, `stats.rs` | `presents.csv`, `metrics/virage.jsonl` |
+
+Run `cargo test` and `cargo clippy --release` for the Rust side. After changing the DLL, use `uv run --locked python prepare_tools.py` to rebuild without launching the game, then `uv run --locked python tests/check_tools.py` to check that it loads, exports the ports' entry points and needs no Visual C++ runtime. See [build prerequisites](usage.md#install-from-a-checkout).
 
 For collection changes, check the raw format, timestamps and whether partial data remains readable after an interruption. Changes to the in-game measurement path require a reference run under the [project constitution](../.specify/memory/constitution.md). [Spec Kit](https://github.com/github/spec-kit) manages project specifications.
 
 ## Publish a release
 
-A release holds `virage-v<version>-win-x64.zip`, the sources of everything in
-it and `SHA256SUMS`. ScriptHook VI is under the GPL, so always publish the
-source archive with the binaries.
+A release holds `virage-v<version>-win-x64.zip`, the wheel for PyPI, the sources
+of everything in them and `SHA256SUMS`. Publish the source archive with the binaries.
 
 1. Set `version` in `pyproject.toml`, run `uv lock` and merge to `main`.
 2. Push the tag `v<version>` on that commit. The
@@ -68,8 +84,16 @@ source archive with the binaries.
    **draft** release with the package CI checked and a provenance attestation.
 3. Download the zip from the draft and make a complete `virage-reference` run in
    the game with it. CI cannot do this.
-4. Publish the draft if the run is `complete`. Otherwise delete the draft, fix
+4. Publish the draft if the run is `complete`. The
+   [PyPI workflow](../.github/workflows/pypi.yml) then uploads that same wheel. Otherwise delete the draft, fix
    the problem and release a new version.
+
+A version cannot be uploaded to PyPI twice, even after deleting it.
+
+PyPI accepts the workflow as a trusted publisher, without a token. Set it up once,
+before the first upload: on PyPI, under *Publishing*, add a pending publisher for
+project `virage-bench`, owner `VIrage-bench`, repository `VIrage`, workflow
+`pypi.yml`, environment `pypi`.
 
 To build the same files in `dist/` and check them locally:
 
@@ -87,6 +111,6 @@ game launches and saves CPU, disk, file and handle activity to
 trace in Windows Performance Analyzer. Runs marked `diagnostic: true` in
 `run.json` are for troubleshooting.
 
-Set `trace = true` in the relevant track pass to write calls to `p<pass>-flight-native.csv`. A `move_returned` marker means control returned, including after an exception caught by ScriptHook. Check `shvi/shvi.log` and `victory.log` for the actual result.
+`p<pass>-flight-camera.csv` holds where the camera was placed and where it rendered, every step of each pass. `victory.log` holds the port's log and the `virage:` lines of `virage.dll`.
 
 After twelve seconds without a presentation, the runner attempts to save thread stacks and synchronization handles to `flight-hang.dmp`. If the process is still alive two seconds later, it captures `flight-hang-followup.dmp` so you can see which threads remain blocked. Open both dumps in WinDbg and use `~* kn` to compare thread stacks. If retained, Victory’s PDB is in its build folder.

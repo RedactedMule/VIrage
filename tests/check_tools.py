@@ -1,22 +1,15 @@
-"""Check the binaries prepare_tools.py built: complete, x64, loadable, and with no
-need for the Visual C++ runtime, which a player's PC may not have.
+"""Check the virage.dll prepare_tools.py built: x64, loadable, with the ports' entry
+points, and with no need for the Visual C++ runtime, which a player's PC may not have.
 
 Run after prepare_tools.py: python tests/check_tools.py [local/tools]
 """
 
 import ctypes
-import json
 import re
 import struct
 import sys
 from pathlib import Path
 
-SCENARIOS = ("benchmark_lighting", "benchmark_flyover", "benchmark_aircraft", "route_scout")
-BINARIES = (
-    "shvi_core.dll",
-    "plugins/hello_engine.asi",
-    *(f"scenarios/{name}.asi" for name in SCENARIOS),
-)
 # Windows 10 and later ship ucrtbase.dll, not these.
 RUNTIME = re.compile(r"(vcruntime|msvcp|concrt|vcomp)\d+.*\.dll|ucrtbased\.dll", re.I)
 
@@ -57,26 +50,19 @@ def imports(data):
 
 
 def main(tools):
-    bundle = tools.resolve() / "shvi"
+    path = tools.resolve() / "virage.dll"
     errors = []
-    for name in BINARIES:
-        path = bundle / name
-        try:
-            needed = imports(path.read_bytes())
-            if runtime := [dll for dll in needed if RUNTIME.fullmatch(dll)]:
-                errors.append(f"{name}: needs {', '.join(runtime)}")
-            ctypes.WinDLL(str(path))
-            print(f"{name}: {', '.join(needed)}")
-        except (OSError, ValueError, struct.error) as error:
-            errors.append(f"{name}: {error}")
-    core = ctypes.WinDLL(str(bundle / "shvi_core.dll")) if not errors else None
-    if core and not hasattr(core, "victory_on_title_mapped"):
-        errors.append("shvi_core.dll: the port's entry point victory_on_title_mapped is missing")
-    natives = json.loads((bundle / "natives/1794606036.json").read_text(encoding="utf-8"))
-    if not natives["natives"]:
-        errors.append("natives/1794606036.json: no natives")
-    if len((bundle / "revision.txt").read_text(encoding="utf-8").splitlines()) != 2:
-        errors.append("revision.txt: expected the ScriptHook revision and the patch hash")
+    try:
+        needed = imports(path.read_bytes())
+        if runtime := [dll for dll in needed if RUNTIME.fullmatch(dll)]:
+            errors.append(f"virage.dll: needs {', '.join(runtime)}")
+        library = ctypes.WinDLL(str(path))
+        print(f"virage.dll: {', '.join(needed)}")
+        for entry in ("victory_on_title_mapped", "kelvaroq_on_title_mapped"):
+            if not hasattr(library, entry):
+                errors.append(f"virage.dll: the port's entry point {entry} is missing")
+    except (OSError, ValueError, struct.error) as error:
+        errors.append(f"virage.dll: {error}")
     for error in errors:
         print(f"error: {error}", file=sys.stderr)
     return bool(errors)

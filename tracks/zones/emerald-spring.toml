@@ -2,10 +2,9 @@
 # about 9 m along the way, so the route descends from 12 m above the start's ground
 # to 12 m above the arrival's.
 [route]
-motion = "actor"
+motion = "camera"
 start = [-3886.399, 2448.029, 31.18]
 end = [-4052.852, 2198.443, 22.29]
-step_ms = 50
 
 [[passes]]
 name = "day-night"

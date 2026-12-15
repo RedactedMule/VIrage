@@ -5,15 +5,15 @@ directory under `runs/`.
 
 | File | Contents |
 | --- | --- |
-| `run.json` | Executable identity, save hash, track and hash, status, overall summary, and `passes`: each pass's settings, events, QPC window, status and summary |
+| `run.json` | Executable and `virage.dll` hashes, title-settings hash, track and hash, status, overall summary, and `passes`: each pass's settings, events, QPC window, status and summary |
 | `frames.csv` | Presentation intervals inside the passes, with `pass` and `phase` columns |
 | `presents.csv` | Raw timestamps of presentation calls observed since launch |
-| `p<pass>-flight-actor.csv` | Position, height above ground, camera distance and route error, per pass |
-| `p<pass>-flight-camera.csv` | Camera mode: rendered view position, route error and heading error, once a second, per pass |
+| `p<pass>-flight-camera.csv` | Rendered view position, route error and heading error, once a second, per pass |
 | `diagnostics.etl` | Windows Performance Recorder trace when the run uses `--wpr` |
 | `metrics/*.jsonl` | Raw [external collector](collectors.md) samples |
 | `load.jsonl` | Background CPU/GPU usage and top processes |
-| `victory.log` and `shvi/shvi.log` | Launch and plugin logs |
+| `victory.log` | The port's log, with the `virage:` lines of `virage.dll` |
+| `virage-loaded.txt` | Written by `virage.dll` as soon as it is in the game, and how it got there |
 
 Frametimes are intervals between DXGI Present or Present1 entries on the swap chain with the most measured intervals. Identifying generated frames and determining when a frame reaches the screen require separate validation. Existing partial files remain available after failures.
 

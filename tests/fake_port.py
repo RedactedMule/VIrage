@@ -41,11 +41,31 @@ def wait_to_be_stopped():
     sys.exit("the runner did not stop the game")
 
 
+if mode == "no_hook":
+    wait_to_be_stopped()
+# What virage.dll writes once it is in the game.
+# A port that loads virage.dll from its list calls it at once; FAKE_PORT_CALLS=0 plays one
+# that does not, so the runner has to load the DLL into it.
+if os.environ.get("FAKE_PORT_CALLS") != "0":
+    (run / "virage-loaded.txt").write_text("mapped-title call\n", encoding="utf-8")
+if mode == "scout":
+    # The player closes the game.
+    assert os.environ["VIRAGE_SCOUT"] == "1"
+    sys.exit(0)
+if "FAKE_MODS_DIR_CHECK" in os.environ:
+    # The mods folder holds the loader while the game runs.
+    print("loader present:", os.environ["FAKE_MODS_DIR_CHECK"], flush=True)
+    assert Path(os.environ["FAKE_MODS_DIR_CHECK"]).is_file()
 if mode == "silent":
     wait_to_be_stopped()
 if mode == "save_failed":
     print("game save: save failed: access denied dir=C:/save", flush=True)
     wait_to_be_stopped()
+if secondary := os.environ.get("FAKE_PORT_LOG_FILE"):
+    secondary_path = Path(secondary)
+    secondary_path.parent.mkdir(parents=True, exist_ok=True)
+    secondary_path.write_text("MiniXS play log\n", encoding="utf-8")
+    print(f"MiniXS | Log: {secondary_path}", flush=True)
 
 now = time.perf_counter_ns()
 event("anchor", "player", now)

@@ -1,9 +1,10 @@
-"""Build the Windows release: virage.exe with its tools, the sources and checksums."""
+"""Build the release: virage.exe with its tools, the wheel, the sources and checksums."""
 
 import argparse
 import hashlib
 import importlib.metadata
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -11,8 +12,8 @@ import tempfile
 import tomllib
 from pathlib import Path
 
-from prepare_tools import REVISION, prepare
-from track_config import read_track
+from prepare_tools import prepare
+from virage.track_config import read_track
 
 ROOT = Path(__file__).resolve().parent
 
@@ -32,14 +33,14 @@ def fill(template, output, **values):
     output.write_text(text, encoding="utf-8", newline="\r\n")
 
 
-def copy_licenses(sources, output):
+def copy_licenses(output):
     """Every license a binary distribution must carry. A missing one stops the build."""
     output.mkdir()
     files = {
         "VIrage": ROOT / "LICENSE",
-        "ScriptHook-VI": sources / "scripthook-vi/LICENSE",
-        "NativeDB": sources / "scripthook-vi/nativedb/db/LICENSE",
         "Python": Path(sys.base_prefix) / "LICENSE.txt",
+        # Compiled into virage.dll (Cargo.lock): windows-sys and windows-link, MIT.
+        "windows-sys": ROOT / "packaging/windows-sys-LICENSE.txt",
     }
     [files["PyInstaller"]] = [
         file.locate()
@@ -47,13 +48,11 @@ def copy_licenses(sources, output):
         if file.name == "COPYING.txt"
     ]
     files["libffi"] = ROOT / "packaging/libffi-LICENSE.txt"
-    for library in (sources / "libraries").iterdir():
-        [files[library.name]] = library.glob("LICENSE*")
     for name, source in files.items():
         shutil.copyfile(source, output / f"{name}.txt")
 
 
-def package(output, cmake):
+def package(output):
     version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
         "version"
     ]
@@ -62,7 +61,9 @@ def package(output, cmake):
     with tempfile.TemporaryDirectory(dir=output, prefix="package-") as temporary:
         work = Path(temporary)
         sources = work / f"{name}-source"
-        prepare(work / "tools", cmake, sources)
+        sources.mkdir()
+        prepare(work / "tools")
+        shutil.rmtree(work / "tools" / "rust-target")
         subprocess.run(
             [sys.executable, "-m", "PyInstaller", "--onedir", "--console", "--noupx"]
             + ["--noconfirm", "--log-level", "WARN", "--name", "virage"]
@@ -79,17 +80,12 @@ def package(output, cmake):
         shutil.copytree(ROOT / "tracks", app / "tracks")
         shutil.copy2(ROOT / "sample-load.ps1", app)
         fill("README.txt", app / "README.txt", VERSION=version)
-        copy_licenses(sources, app / "licenses")
-        hook_revision, hook_patch = (
-            (app / "tools/shvi/revision.txt").read_text(encoding="utf-8").splitlines()
-        )
+        copy_licenses(app / "licenses")
         manifest = {
             "schema": 1,
             "version": version,
             "commit": git("rev-parse", "HEAD").strip(),
             "modified": bool(git("status", "--porcelain").strip()),
-            "hook_revision": hook_revision,
-            "hook_patch": hook_patch,
             "tracks": {
                 path.stem: read_track(path)[0].track_sha256
                 for path in sorted((app / "tracks").glob("*.toml"))
@@ -104,6 +100,14 @@ def package(output, cmake):
             json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
 
+        # The wheel carries the same tools and licenses as the zip.
+        subprocess.run(
+            ["uv", "build", "--wheel", "--out-dir", work / "wheel", ROOT],
+            env=os.environ | {"VIRAGE_BUNDLE": str(app)},
+            check=True,
+        )
+        [wheel] = (work / "wheel").glob("*.whl")
+
         # The working files rather than a commit: what was built, whatever its state.
         listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
         for file in filter(None, listed):
@@ -111,21 +115,13 @@ def package(output, cmake):
                 target = sources / "virage" / file
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(ROOT / file, target)
-        fill(
-            "SOURCE.txt",
-            sources / "README.txt",
-            VERSION=version,
-            REVISION=REVISION,
-            LIBRARIES=" ".join(
-                f"-DFETCHCONTENT_SOURCE_DIR_{library.name.upper()}=../libraries/{library.name}"
-                for library in sorted((sources / "libraries").iterdir())
-            ),
-        )
+        fill("SOURCE.txt", sources / "README.txt", VERSION=version)
 
         archives = [
             Path(shutil.make_archive(output / folder.name, "zip", work, folder.name))
             for folder in (app, sources)
         ]
+        archives.append(Path(shutil.copy2(wheel, output)))
     (output / "SHA256SUMS").write_text(
         "".join(f"{digest(path)}  {path.name}\n" for path in archives),
         encoding="utf-8",
@@ -138,9 +134,8 @@ def package(output, cmake):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=Path("dist"))
-    parser.add_argument("--cmake", help="CMake executable (auto-detected by default)")
     args = parser.parse_args()
     try:
-        package(args.output.resolve(), args.cmake)
+        package(args.output.resolve())
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Packaging failed: {error}\n")

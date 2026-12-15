@@ -1,6 +1,6 @@
-"""Turn a route_scout recording into the clean camera path of a track.
+"""Turn a route scout recording (virage --scout) into the clean camera path of a track.
 
-A recording (route_scout, M) is raw: the walk bobs, the mouse moves in jerks, the
+A recording (the route scout's M key) is raw: the walk bobs, the mouse moves in jerks, the
 driver changes lanes. The run never cleans it: this tool does, once, and writes the
 result into the track's [path] table, where the run reads it as it is.
 
@@ -21,7 +21,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from track_config import check_camera_samples, read_camera_path
+from virage.track_config import check_camera_samples, read_camera_path
 
 PATH_HEADER = "[path]"
 NOTE = "# Camera path written by path_tool.py, not by hand; the run replays it as it is."
@@ -219,7 +219,7 @@ def main():
     commands = parser.add_subparsers(required=True)
 
     command = commands.add_parser("walk", help="the recording at its own speed, smoothed")
-    command.add_argument("recording", type=Path, help="path-<n>.csv from route_scout")
+    command.add_argument("recording", type=Path, help="path-<n>.csv from the route scout")
     command.add_argument("track", type=Path, help="the track whose [path] to write")
     command.add_argument("--position-s", type=float, default=0.3, help="position smoothing")
     command.add_argument("--rotation-s", type=float, default=0.5, help="view smoothing")
@@ -227,7 +227,7 @@ def main():
     command.set_defaults(run=walk)
 
     command = commands.add_parser("fly", help="a fast, steady flight along a recorded drive")
-    command.add_argument("recording", type=Path, help="path-<n>.csv from route_scout")
+    command.add_argument("recording", type=Path, help="path-<n>.csv from the route scout")
     command.add_argument("track", type=Path, help="the track whose [path] to write")
     command.add_argument("--speed-kmh", type=float, default=180)
     command.add_argument("--seconds", type=float, help="flight length (default: the whole route)")

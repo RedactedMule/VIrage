@@ -76,7 +76,7 @@ def check_camera_samples(rows, label):
 
 
 def read_camera_path(data, label):
-    """The samples of a recording made with route_scout (M): a CSV with the header
+    """The samples of a recording made with the route scout (M): a CSV with the header
     seconds,x,y,z,pitch_deg,yaw_deg. Only path_tool.py reads recordings; a track holds
     the cleaned path itself, in its [path] table."""
     lines = data.decode("utf-8").splitlines()
@@ -133,7 +133,13 @@ def read_track(path, override=None, stack=()):
     route = table(source.get("route"), "motion start waypoints end step_ms", "route")
     # A track made of tracks may fly every route it includes in one mode.
     override = dict(override or {})
-    motion = override.pop("motion", route.get("motion", "actor"))
+    motion = override.pop("motion", route.get("motion", "camera"))
+    # Only the camera flies a route now. "actor" (moved the character, broken on this build),
+    # "position" and "smooth" (stepped the character, ScriptHook only) are kept as words so
+    # older tracks still load: their routes are flown by the camera.
+    legacy = motion in ("actor", "position", "smooth")
+    if legacy:
+        motion = "camera"
     fingerprint = hashlib.sha256(raw)
     flight_path = path_seconds = None
     if "path" in source:
@@ -156,15 +162,12 @@ def read_track(path, override=None, stack=()):
         if any(not 2 < length < math.inf for length in leg_lengths):
             raise ValueError("Consecutive route points must be more than 2 m apart")
         route_length = sum(leg_lengths)
-    if motion not in ("actor", "camera", "position", "smooth"):
-        raise ValueError("route.motion must be actor, camera, position or smooth")
-    step = route.get(
-        "step_ms", {"actor": 500, "camera": 500, "position": 400, "smooth": 250}[motion]
-    )
-    if not (motion == "smooth" and type(step) is int and step == 0):
-        number(
-            step, 50 if motion in ("actor", "camera") else 100, 1000, "route.step_ms", integer=True
-        )
+    if motion != "camera":
+        raise ValueError("route.motion must be camera")
+    step = route.get("step_ms", 500)
+    if legacy and step == 0:
+        step = 500
+    number(step, 50, 1000, "route.step_ms", integer=True)
 
     state = table(source.get("start_state", {}), "position radius_m", "start_state")
     anchor = point(state["position"], "start_state.position") if "position" in state else None

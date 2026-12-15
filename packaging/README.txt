@@ -1,15 +1,14 @@
 VIrage @VERSION@ for Windows 10/11 x64
 
 Reproducible in-game benchmarks. Nothing to install: no Python, Git or Visual
-Studio. You provide a port that supports VICTORY_LOAD_DLLS, your own game files
-(Xbox 1.0.2.1) and, so that runs can be compared, a reference save.
+Studio. You provide a port that runs the game and your own game files (Xbox
+1.0.2.1). No save is needed: every run starts a new game.
 
 In PowerShell, from this folder:
 
   .\virage.exe --track virage-reference `
       --executable 'D:\Victory\victory.exe' `
-      --game 'D:\Game\game_scarlett_master.exe' `
-      --save 'D:\Saves\7952987A\saves'
+      --game 'D:\Game\game_scarlett_master.exe'
 
 A full run takes about 11 minutes. Results go in runs\ in the current folder.
 .\virage.exe --help lists every option.
@@ -21,12 +20,9 @@ Sources: virage-v@VERSION@-source.zip, on the same release page:
 LICENSES
 
 VIrage's own code is under the MIT License (licenses\VIrage.txt).
-The files in tools\ are built from ScriptHook VI, changed by VIrage, with
-VIrage's plugins. Those binaries are distributed under the GNU General Public
-License, version 3 or later (licenses\ScriptHook-VI.txt), without any warranty.
-tools\shvi\natives\ adapts the GTA VI NativeDB from ScriptHook VI
-(https://github.com/modpapi/scripthook-vi), licensed under CC BY 4.0
-(licenses\NativeDB.txt): VIrage merged in the natives its scenarios call.
-licenses\ also holds the licenses of the libraries included.
+tools\virage.dll is built from VIrage's Rust sources with the windows-sys crate
+(MIT, licenses\windows-sys.txt). Its native addresses come from ScriptHook VI's
+GTA VI NativeDB (https://github.com/modpapi/scripthook-vi, CC BY 4.0).
+licenses\ also holds the licenses of Python and the libraries included.
 
 VIrage is not affiliated with the game's publisher. No game files are included.

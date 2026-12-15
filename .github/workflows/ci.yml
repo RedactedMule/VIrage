@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
   # Lets a release run the same checks before it publishes.
   workflow_call:
@@ -28,12 +28,12 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check
       - run: uv run --locked ruff format --check
-      - run: uv run --locked python record.py --help
+      - run: uv run --locked virage --help
       - run: uv run --locked pytest
 
   package:
     name: Build the package
-    # prepare_tools.py needs the Visual Studio 2022 generator.
+    # prepare_tools.py needs cargo and MSVC, on GitHub's Windows images.
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
